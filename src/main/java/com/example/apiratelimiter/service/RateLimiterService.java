@@ -1,97 +1,101 @@
 package com.example.apiratelimiter.service;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-
+import com.example.apiratelimiter.config.RateLimiterConfig;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import com.example.apiratelimiter.config.RateLimiterConfig;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
-
+/**
+ * Service for implementing rate limiting functionality.
+ * 
+ * This service provides thread-safe rate limiting using a sliding window
+ * approach with IP-based request tracking and configurable limits.
+ */
 @Service
+@Slf4j
 public class RateLimiterService {
     
     @Autowired
     private RateLimiterConfig config;
     
-    // Key: IP address, Value: Request count and timestamp
-    private final ConcurrentHashMap<String, RequestInfo> requestCounts = new ConcurrentHashMap<>();
+    // Thread-safe map to store request counts per IP address
+    private final ConcurrentHashMap<String, RequestCounter> requestCounters = new ConcurrentHashMap<>();
     
     /**
-     * Check if a request from the given IP is allowed
-     * @param ipAddress The IP address making the request
-     * @return true if request is allowed, false otherwise
+     * Checks if a request from the given IP address should be allowed.
+     * 
+     * @param ipAddress the IP address of the client
+     * @param requestsPerMinute the number of requests allowed per minute (or -1 for default)
+     * @return true if the request should be allowed, false otherwise
      */
-    public boolean isRequestAllowed(String ipAddress) {
+    public boolean isRequestAllowed(String ipAddress, int requestsPerMinute) {
         if (!config.isEnabled()) {
             return true;
         }
         
+        int limit = requestsPerMinute > 0 ? requestsPerMinute : config.getDefaultRequestsPerMinute();
         long currentTime = System.currentTimeMillis();
-        long windowSizeMs = config.getTimeWindowMinutes() * 60 * 1000L;
+        long windowStart = currentTime - (config.getTimeWindowMinutes() * 60 * 1000);
         
-        RequestInfo requestInfo = requestCounts.computeIfAbsent(ipAddress, k -> new RequestInfo());
+        RequestCounter counter = requestCounters.computeIfAbsent(ipAddress, k -> new RequestCounter());
         
-        // Reset counter if we're in a new time window
-        if (currentTime - requestInfo.getTimestamp() > windowSizeMs) {
-            requestInfo.setCount(0);
-            requestInfo.setTimestamp(currentTime);
+        // Clean up old entries outside the time window
+        if (counter.getLastRequestTime() < windowStart) {
+            counter.reset();
         }
         
-        // Check if request count exceeds limit
-        if (requestInfo.getCount() >= config.getDefaultRequestsPerMinute()) {
-            return false;
+        // Check if the request is within the time window
+        if (counter.getLastRequestTime() >= windowStart) {
+            // Check if limit is exceeded
+            if (counter.getRequestCount() >= limit) {
+                log.warn("Rate limit exceeded for IP: {}, requests: {}, limit: {}", 
+                        ipAddress, counter.getRequestCount(), limit);
+                return false;
+            }
+            counter.increment();
+        } else {
+            // Start a new time window
+            counter.setRequestCount(1);
         }
         
-        // Increment request count
-        requestInfo.increment();
+        counter.setLastRequestTime(currentTime);
+        log.debug("Request allowed for IP: {}, current count: {}", ipAddress, counter.getRequestCount());
         return true;
     }
     
     /**
-     * Get current request count for an IP address
-     * @param ipAddress The IP address
-     * @return Current request count
+     * Inner class to track request counts and timestamps for each IP.
      */
-    public int getRequestCount(String ipAddress) {
-        RequestInfo requestInfo = requestCounts.get(ipAddress);
-        return requestInfo != null ? requestInfo.getCount() : 0;
-    }
-    
-    /**
-     * Clear rate limiting data for an IP address
-     * @param ipAddress The IP address to clear
-     */
-    public void clearRateLimit(String ipAddress) {
-        requestCounts.remove(ipAddress);
-    }
-    
-    /**
-     * Internal class to store request information
-     */
-    private static class RequestInfo {
-        private AtomicInteger count = new AtomicInteger(0);
-        private volatile long timestamp = System.currentTimeMillis();
+    private static class RequestCounter {
+        private final AtomicInteger requestCount = new AtomicInteger(0);
+        private volatile long lastRequestTime = 0;
         
-        public int getCount() {
-            return count.get();
+        public int getRequestCount() {
+            return requestCount.get();
         }
         
-        public void setCount(int count) {
-            this.count.set(count);
-        }
-        
-        public long getTimestamp() {
-            return timestamp;
-        }
-        
-        public void setTimestamp(long timestamp) {
-            this.timestamp = timestamp;
+        public void setRequestCount(int count) {
+            requestCount.set(count);
         }
         
         public void increment() {
-            count.incrementAndGet();
+            requestCount.incrementAndGet();
+        }
+        
+        public long getLastRequestTime() {
+            return lastRequestTime;
+        }
+        
+        public void setLastRequestTime(long time) {
+            lastRequestTime = time;
+        }
+        
+        public void reset() {
+            requestCount.set(0);
+            lastRequestTime = 0;
         }
     }
 }
