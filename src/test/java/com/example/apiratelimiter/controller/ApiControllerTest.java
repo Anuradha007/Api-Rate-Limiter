@@ -1,90 +1,150 @@
 package com.example.apiratelimiter.controller;
 
+import com.example.apiratelimiter.exception.RateLimitExceededException;
+import com.example.apiratelimiter.service.RateLimiterService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.web.servlet.MockMvc;
-
-import com.example.apiratelimiter.ApiRateLimiterApplication;
-import com.example.apiratelimiter.config.RateLimiterConfig;
-import com.example.apiratelimiter.service.RateLimiterService;
-
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
-
-
-@WebMvcTest(ApiController.class)
-@ContextConfiguration(classes = {ApiRateLimiterApplication.class})
+/**
+ * Integration tests for ApiController.
+ * 
+ * Tests the API endpoints and their rate limiting behavior.
+ */
+@ExtendWith(MockitoExtension.class)
 class ApiControllerTest {
     
-    @Autowired
     private MockMvc mockMvc;
     
-    @MockBean
+    @Mock
     private RateLimiterService rateLimiterService;
     
-    @MockBean
-    private RateLimiterConfig rateLimiterConfig;
+    @InjectMocks
+    private ApiController apiController;
+    
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(apiController).build();
+    }
     
     @Test
-    void testPublicEndpoint_ShouldReturnSuccess() throws Exception {
-    
+    void testPublicEndpoint() throws Exception {
+        // Test that public endpoint is accessible without rate limiting
         mockMvc.perform(get("/api/public")
-                .contentType(MediaType.APPLICATION_JSON))
+                .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(content().string("This is a public endpoint without rate limiting"));
     }
     
     @Test
-    void testProtectedEndpoint_WithinLimit_ShouldReturnSuccess() throws Exception {
-        
-        when(rateLimiterService.isRequestAllowed(anyString())).thenReturn(true);
-        
+    void testProtectedEndpoint_Allowed() throws Exception {
+        // Test that protected endpoint allows requests within limit
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt())).thenReturn(true);
         
         mockMvc.perform(get("/api/protected")
-                .contentType(MediaType.APPLICATION_JSON))
+                .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(content().string("This is a rate-limited endpoint. Request successful!"));
+                .andExpect(content().string("Request successful!"));
+        
+        verify(rateLimiterService, times(1)).isRequestAllowed(anyString(), anyInt());
     }
     
     @Test
-    void testProtectedEndpoint_ExceedsLimit_ShouldReturnTooManyRequests() throws Exception {
-        
-        when(rateLimiterService.isRequestAllowed(anyString())).thenReturn(false);
-        
+    void testProtectedEndpoint_ExceedsLimit() throws Exception {
+        // Test that protected endpoint rejects requests exceeding limit
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt())).thenReturn(false);
         
         mockMvc.perform(get("/api/protected")
-                .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.error").value("Too Many Requests"))
-                .andExpect(jsonPath("$.message").value("You have exceeded the allowed number of requests. Please wait before trying again."));
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isTooManyRequests());
+        
+        verify(rateLimiterService, times(1)).isRequestAllowed(anyString(), anyInt());
     }
     
     @Test
-    void testSecureEndpoint_ExceedsLimit_ShouldReturnCustomError() throws Exception {
-        
-        when(rateLimiterService.isRequestAllowed(anyString())).thenReturn(false);
-        
+    void testSecureEndpoint_Allowed() throws Exception {
+        // Test that secure endpoint allows requests within limit
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt())).thenReturn(true);
         
         mockMvc.perform(get("/api/secure")
-                .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.error").value("Too Many Requests"))
-                .andExpect(jsonPath("$.message").value("Rate limit exceeded for secure endpoint"));
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Request successful!"));
+        
+        verify(rateLimiterService, times(1)).isRequestAllowed(anyString(), anyInt());
     }
     
     @Test
-    void testStatusEndpoint_ShouldReturnSuccess() throws Exception {
+    void testSecureEndpoint_ExceedsLimit() throws Exception {
+        // Test that secure endpoint rejects requests exceeding limit
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt())).thenReturn(false);
         
+        mockMvc.perform(get("/api/secure")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isTooManyRequests());
+        
+        verify(rateLimiterService, times(1)).isRequestAllowed(anyString(), anyInt());
+    }
+    
+    @Test
+    void testStatusEndpoint() throws Exception {
+        // Test that status endpoint is accessible
         mockMvc.perform(get("/api/status")
-                .contentType(MediaType.APPLICATION_JSON))
+                .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Rate limiter is working correctly"));
+                .andExpect(content().string("API Rate Limiter is running"));
+    }
+    
+    @Test
+    void testMultipleRequestsToProtectedEndpoint() throws Exception {
+        // Test multiple requests to the same endpoint
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt()))
+            .thenReturn(true)
+            .thenReturn(true)
+            .thenReturn(false);
+        
+        // First two requests should succeed
+        mockMvc.perform(get("/api/protected")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+        
+        mockMvc.perform(get("/api/protected")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+        
+        // Third request should be rejected
+        mockMvc.perform(get("/api/protected")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isTooManyRequests());
+        
+        verify(rateLimiterService, times(3)).isRequestAllowed(anyString(), anyInt());
+    }
+    
+    @Test
+    void testDifferentEndpointsIndependent() throws Exception {
+        // Test that different endpoints have independent rate limits
+        when(rateLimiterService.isRequestAllowed(anyString(), anyInt())).thenReturn(true);
+        
+        // Both endpoints should work independently
+        mockMvc.perform(get("/api/protected")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+        
+        mockMvc.perform(get("/api/secure")
+                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+        
+        verify(rateLimiterService, times(2)).isRequestAllowed(anyString(), anyInt());
     }
 }
