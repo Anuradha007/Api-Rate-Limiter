@@ -1,0 +1,22 @@
+
+spring:
+  application:
+    name: api-rate-limiter
+
+
+server:
+  port: 8080
+
+
+rate-limiter:
+  enabled: true
+  default-requests-per-minute: 60
+  time-window-minutes: 1
+
+
+logging:
+  level:
+    com.example.apiratelimiter: DEBUG
+    org.springframework.web.servlet.HandlerInterceptor: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
