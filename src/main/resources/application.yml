@@ -1,18 +1,10 @@
-
-spring:
-  application:
-    name: api-rate-limiter
-
-
 server:
   port: 8080
-
 
 rate-limiter:
   enabled: true
   default-requests-per-minute: 60
   time-window-minutes: 1
-
 
 logging:
   level:

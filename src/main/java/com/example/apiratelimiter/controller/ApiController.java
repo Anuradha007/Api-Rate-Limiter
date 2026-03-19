@@ -1,45 +1,62 @@
 package com.example.apiratelimiter.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
+import com.example.apiratelimiter.annotation.RateLimited;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.example.apiratelimiter.annotation.RateLimited;
-import com.example.apiratelimiter.service.RateLimiterService;
-
-
+/**
+ * REST controller providing sample API endpoints.
+ * 
+ * This controller demonstrates the usage of rate limiting
+ * with different configurations and scenarios.
+ */
 @RestController
 @RequestMapping("/api")
 public class ApiController {
     
-    @Autowired
-    private RateLimiterService rateLimiterService;
-    
-    
+    /**
+     * Public endpoint without rate limiting.
+     * 
+     * @return success message
+     */
     @GetMapping("/public")
-    public ResponseEntity<String> publicEndpoint() {
-        return ResponseEntity.ok("This is a public endpoint without rate limiting");
+    public String publicEndpoint() {
+        return "This is a public endpoint without rate limiting";
     }
     
-    
+    /**
+     * Protected endpoint with default rate limiting.
+     * 
+     * @return success message
+     */
     @GetMapping("/protected")
-    @RateLimited(message = "You have exceeded the allowed number of requests. Please wait before trying again.")
-    public ResponseEntity<String> protectedEndpoint() {
-        return ResponseEntity.ok("This is a rate-limited endpoint. Request successful!");
+    @RateLimited
+    public String protectedEndpoint() {
+        return "Request successful!";
     }
     
-    
+    /**
+     * Secure endpoint with custom rate limiting configuration.
+     * 
+     * @return success message
+     */
     @GetMapping("/secure")
-    @RateLimited(message = "Rate limit exceeded for secure endpoint", statusCode = 429)
-    public ResponseEntity<String> secureEndpoint() {
-        return ResponseEntity.ok("This is another rate-limited endpoint");
+    @RateLimited(
+        message = "Custom error message for secure endpoint",
+        statusCode = 429
+    )
+    public String secureEndpoint() {
+        return "Request successful!";
     }
     
-   
+    /**
+     * Status endpoint for health checks.
+     * 
+     * @return application status
+     */
     @GetMapping("/status")
-    public ResponseEntity<String> getStatus() {
-        return ResponseEntity.ok("Rate limiter is working correctly");
+    public String status() {
+        return "API Rate Limiter is running";
     }
 }
